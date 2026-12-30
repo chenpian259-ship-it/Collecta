@@ -1,0 +1,178 @@
+'use strict';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* ひらがな・カタカナ、大文字・小文字を区別せずに探す */
+const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96));
+const PREFS='北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 愛知県 三重県 滋賀県 京都府 大阪府 兵庫県 奈良県 和歌山県 鳥取県 島根県 岡山県 広島県 山口県 徳島県 香川県 愛媛県 高知県 福岡県 佐賀県 長崎県 熊本県 大分県 宮崎県 鹿児島県 沖縄県 海外'.split(' ');
+
+/* ---- 保存（写真があるので IndexedDB） ---- */
+let db,all=[];
+const req=r=>new Promise((ok,ng)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
+const store=mode=>db.transaction('s',mode).objectStore('s');
+async function open(){const r=indexedDB.open('hyohon',1);r.onupgradeneeded=()=>r.result.createObjectStore('s',{keyPath:'id'});db=await req(r)}
+const reload=async()=>{all=await req(store('readonly').getAll());all.sort((a,b)=>(b.date||'').localeCompare(a.date||''))};
+const put=async x=>{await req(store('readwrite').put(x));await reload()};
+const remove=async id=>{await req(store('readwrite').delete(id));await reload()};
+
+let tab='search';
+const F={q:'',month:'',from:'',to:'',pref:'',place:''};
+const open_={};
+
+const place=x=>[x.pref,x.place].filter(Boolean).join(' ');
+function filtered(){
+  const q=norm(F.q),p=norm(F.place);
+  return all.filter(x=>(!q||norm([x.name,x.sci,x.order,x.family,x.no].join(' ')).includes(q))
+    &&(!F.month||(x.date||'').slice(5,7)===F.month)&&(!F.from||x.date>=F.from)&&(!F.to||(x.date&&x.date<=F.to))
+    &&(!F.pref||x.pref===F.pref)&&(!p||norm(place(x)).includes(p)));
+}
+const card=x=>`<button class="card row" data-show="${x.id}">${x.photo?`<img class="thumb" src="${esc(x.photo)}" alt="">`:'<span class="thumb none">写真なし</span>'}
+  <span class="grow"><b>${esc(x.name)}</b><span class="sci">${esc(x.sci)}</span><span class="sub">${esc((x.date||'').replaceAll('-','/'))} ${esc(place(x))}</span></span>
+  <span class="sub">${x.count>1?x.count+'頭':''}</span></button>`;
+
+function results(){
+  const list=filtered(),names=[...new Set(list.map(x=>x.name))];
+  return `<p class="sub">${list.length}件・${names.length}種</p>
+   ${F.q&&names.length>1?`<div class="chips">${names.map(n=>`<button data-name="${esc(n)}">${esc(n)}（${list.filter(x=>x.name===n).length}）</button>`).join('')}</div>`:''}
+   ${list.map(card).join('')||`<div class="card sub">${all.length?'条件に合う標本がありません':'まだ標本がありません。下の「追加」から登録してください。'}</div>`}`;
+}
+const opts=(list,sel,blank)=>`<option value="">${blank}</option>`+list.map(([v,n])=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(n)}</option>`).join('');
+
+const VIEWS={
+search(){
+  const used=F.month||F.from||F.to||F.pref||F.place;
+  return `<input id="q" type="search" placeholder="種名で検索（例：コガネ）" value="${esc(F.q)}">
+  <details class="card" ${used?'open':''}><summary>時期・場所でしぼる</summary>
+   <label>採集した月（全部の年）<select data-f="month">${opts([...Array(12)].map((_,i)=>[String(i+1).padStart(2,'0'),`${i+1}月`]),F.month,'すべて')}</select></label>
+   <div class="row"><label class="grow">いつから<input type="date" data-f="from" value="${F.from}"></label><label class="grow">いつまで<input type="date" data-f="to" value="${F.to}"></label></div>
+   <label>都道府県<select data-f="pref">${opts(PREFS.map(p=>[p,p]),F.pref,'すべて')}</select></label>
+   <label>地名<input data-f="place" placeholder="例：高尾山" value="${esc(F.place)}"></label>
+   <button class="wide" id="clear">しぼり込みを解除</button></details>
+  <div id="results">${results()}</div>`;
+},
+tree(){
+  if(!all.length)return '<div class="card sub">標本を登録すると、目 → 科 → 種の順に並びます。</div>';
+  const group=(list,key)=>{const m=new Map();for(const x of list){const k=x[key]||'未分類';m.set(k,[...(m.get(k)||[]),x])}return [...m].sort((a,b)=>a[0].localeCompare(b[0],'ja'))};
+  const node=(path,label,list,body,cls)=>`<details class="${cls}" data-path="${esc(path)}" ${open_[path]?'open':''}><summary>${esc(label)}<span class="sub">${new Set(list.map(x=>x.name)).size}種・${list.length}件</span></summary>${body()}</details>`;
+  return group(all,'order').map(([o,a])=>node(o,o,a,()=>group(a,'family').map(([f,b])=>node(o+'/'+f,f,b,()=>group(b,'name').map(([n,c])=>node(o+'/'+f+'/'+n,n,c,()=>c.map(card).join(''),'lv3')).join(''),'lv2')).join(''),'card')).join('');
+},
+stats(){
+  const n=k=>new Set(all.map(x=>x[k]).filter(Boolean)).size;
+  const months=[...Array(12)].map((_,i)=>all.filter(x=>+(x.date||'').slice(5,7)===i+1).length),max=Math.max(1,...months);
+  return `<div class="card nums"><div><b>${all.length}</b>件</div><div><b>${all.reduce((a,x)=>a+(x.count||1),0)}</b>頭</div><div><b>${n('name')}</b>種</div><div><b>${n('family')}</b>科</div></div>
+  <div class="card"><b>月ごとの採集件数</b>${months.map((v,i)=>`<div class="row"><span class="m">${i+1}月</span><div class="bar grow"><i style="width:${v/max*100}%"></i></div><span class="sub">${v}</span></div>`).join('')}</div>
+  <div class="card"><b>バックアップ</b><p class="sub">データはこの端末の中だけに保存されます。機種変更や消えたときのために、ときどき保存してください。</p>
+   <button class="wide pri" id="backup">全部を保存（写真込み）</button><label class="btn wide">保存したファイルから戻す<input type="file" id="restore" accept=".json,application/json" hidden></label>
+   <button class="wide" id="csv">表（CSV）で書き出す</button></div>`;
+}};
+
+const TABS=[['search','さがす'],['tree','分類'],['add','＋追加'],['stats','まとめ']];
+function render(){
+  $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
+  $('#title').textContent=TABS.find(t=>t[0]===tab)[1];
+  $('#view').innerHTML=VIEWS[tab]();
+}
+
+/* ---- 詳しい表示 ---- */
+const dlg=$('#dlg');
+function show(id){
+  const x=all.find(v=>v.id===id);if(!x)return;
+  const row=(k,v)=>v?`<div class="row line"><span class="sub k">${k}</span><span class="grow">${esc(v)}</span></div>`:'';
+  dlg.innerHTML=`${x.photo?`<img class="big" src="${esc(x.photo)}" alt="">`:''}<h2>${esc(x.name)}</h2><div class="sci">${esc(x.sci)}</div>
+  ${row('標本番号',x.no)}${row('分類',[x.order,x.family].filter(Boolean).join(' / '))}${row('採集日',(x.date||'').replaceAll('-','/'))}${row('場所',place(x))}
+  ${x.lat?`<div class="row line"><span class="sub k">地図</span><a target="_blank" rel="noopener" href="https://maps.apple.com/?q=${encodeURIComponent(x.lat+','+x.lng)}">${esc(x.lat)}, ${esc(x.lng)}</a></div>`:''}
+  ${row('性別',x.sex)}${row('頭数',x.count+'頭')}${row('採集者',x.collector)}${row('保管場所',x.box)}${row('メモ',x.note)}
+  <div class="row"><button data-a="del" class="warn">削除</button><button data-a="copy">複製</button><span class="grow"></span><button data-a="close">閉じる</button><button data-a="edit" class="pri">編集</button></div>`;
+  dlg.onclick=async e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;
+    if(a==='close')dlg.close();
+    if(a==='edit')form(x);
+    if(a==='copy')form({...x,id:null,no:''});
+    if(a==='del'&&confirm('この標本のデータを削除しますか？')){await remove(x.id);dlg.close();render()}};
+  dlg.open||dlg.showModal();
+}
+
+/* ---- 入力 ---- */
+const shrink=file=>new Promise((ok,ng)=>{const img=new Image(),src=URL.createObjectURL(file);
+  img.onload=()=>{const k=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(src);ok(c.toDataURL('image/jpeg',0.82))};
+  img.onerror=()=>ng(new Error('画像を読み込めません'));img.src=src});
+function form(old){
+  const last=all[0]||{};
+  const x=old||{name:'',sci:'',order:'',family:'',date:new Date().toLocaleDateString('sv'),pref:last.pref||'',place:'',count:1,sex:'',collector:last.collector||'',box:'',no:'',note:''};
+  let photo=x.photo||'',lat=x.lat||'',lng=x.lng||'';
+  const uniq=(i,k)=>[...new Set([...SPECIES.map(s=>s[i]),...all.map(v=>v[k])].filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
+  const input=(k,label,extra='')=>`<label>${label}<input name="${k}" value="${esc(x[k])}" ${extra}></label>`;
+  dlg.onclick=null;
+  dlg.innerHTML=`<form><h2>${old?.id?'標本を編集':'標本を追加'}</h2>
+  ${input('name','和名（種名）','required list="names" autocomplete="off"')}<datalist id="names">${uniq(0,'name')}</datalist>
+  ${input('sci','学名','autocapitalize="off"')}
+  ${input('order','目','list="orders" placeholder="例：コウチュウ目"')}<datalist id="orders">${uniq(2,'order')}</datalist>
+  ${input('family','科','list="families" placeholder="例：コガネムシ科"')}<datalist id="families">${uniq(3,'family')}</datalist>
+  ${input('date','採集日','type="date"')}
+  <label>都道府県<select name="pref">${opts(PREFS.map(p=>[p,p]),x.pref,'選んでください')}</select></label>
+  ${input('place','採集地（地名）','placeholder="例：八王子市 高尾山"')}
+  <button type="button" class="wide" id="gps">${lat?'位置を記録済み（押すと更新）':'今いる位置を記録'}</button>
+  <div class="row"><label class="grow">性別<select name="sex">${opts(['オス','メス','不明'].map(v=>[v,v]),x.sex,'-')}</select></label><label class="grow">頭数<input name="count" type="number" min="1" value="${x.count||1}"></label></div>
+  ${input('collector','採集者')}${input('no','標本番号')}${input('box','保管場所（箱など）')}
+  <label>メモ（環境・採り方など）<textarea name="note" rows="3">${esc(x.note)}</textarea></label>
+  <label class="btn wide">写真を選ぶ<input type="file" id="photo" accept="image/*" hidden></label><img id="preview" class="big" alt="" ${photo?`src="${esc(photo)}"`:'hidden'}>
+  <div class="row"><span class="grow"></span><button type="button" id="cancel">閉じる</button><button class="pri">保存</button></div></form>`;
+  const f=dlg.querySelector('form');
+  /* 一覧にある種名なら、学名と分類を自動で入れる */
+  f.elements.name.onchange=()=>{const s=SPECIES.find(s=>norm(s[0])===norm(f.elements.name.value)),m=s||all.map(v=>[v.name,v.sci,v.order,v.family]).find(v=>norm(v[0])===norm(f.elements.name.value));
+    if(m){f.elements.sci.value=m[1];f.elements.order.value=m[2];f.elements.family.value=m[3]}};
+  $('#photo').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{photo=await shrink(file);$('#preview').src=photo;$('#preview').hidden=false}catch(err){toast(err.message)}};
+  $('#gps').onclick=()=>{$('#gps').textContent='取得中…';navigator.geolocation.getCurrentPosition(
+    p=>{lat=p.coords.latitude.toFixed(5);lng=p.coords.longitude.toFixed(5);$('#gps').textContent=`記録しました（${lat}, ${lng}）`},
+    ()=>{$('#gps').textContent='今いる位置を記録';toast('位置を取得できませんでした')},{enableHighAccuracy:true,timeout:15000})};
+  $('#cancel').onclick=()=>dlg.close();
+  f.onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));
+    for(const k in v)v[k]=String(v[k]).trim();
+    if(!v.name)return;
+    try{await put({...v,count:+v.count||1,photo,lat,lng,id:old?.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7)});dlg.close();render();toast('保存しました');navigator.storage?.persist?.()}
+    catch(err){console.error(err);toast('保存できませんでした')}};
+  dlg.open||dlg.showModal();
+}
+
+/* ---- バックアップ ---- */
+function download(name,text,type){
+  const file=new File([text],name,{type});
+  if(navigator.canShare?.({files:[file]}))return navigator.share({files:[file]}).catch(()=>{});
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+const day=()=>new Date().toLocaleDateString('sv');
+function csv(){
+  const cols=[['no','標本番号'],['name','和名'],['sci','学名'],['order','目'],['family','科'],['date','採集日'],['pref','都道府県'],['place','採集地'],['lat','緯度'],['lng','経度'],['sex','性別'],['count','頭数'],['collector','採集者'],['box','保管場所'],['note','メモ']];
+  /* =などで始まる文字は、表計算ソフトで式にならないようにする */
+  const cell=v=>{let s=String(v??'');if(/^[=+@\t\r]/.test(s)||/^-(?!\d)/.test(s))s="'"+s;return `"${s.replaceAll('"','""')}"`};
+  download(`標本-${day()}.csv`,'\ufeff'+[cols.map(c=>cell(c[1])),...all.map(x=>cols.map(c=>cell(x[c[0]])))].map(r=>r.join(',')).join('\r\n'),'text/csv');
+}
+async function restore(file){
+  try{
+    const list=JSON.parse(await file.text()).specimens.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string');
+    if(!list.length||!confirm(`${list.length}件を読み込みます。同じ標本は上書きされます。`))return;
+    for(const x of list){if(x.photo&&!String(x.photo).startsWith('data:image/'))x.photo='';x.count=+x.count||1;await req(store('readwrite').put(x))}
+    await reload();render();toast('読み込みました');
+  }catch(e){console.error(e);toast('このファイルは読み込めません')}
+}
+
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2200)}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-tab],[data-show],[data-name],#clear,#backup,#csv');if(!el)return;
+  if(el.dataset.tab){if(el.dataset.tab==='add')return form();tab=el.dataset.tab;render();scrollTo(0,0)}
+  else if(el.dataset.show)show(el.dataset.show);
+  else if(el.dataset.name){F.q=el.dataset.name;render()}
+  else if(el.id==='clear'){Object.assign(F,{month:'',from:'',to:'',pref:'',place:''});render()}
+  else if(el.id==='backup')download(`標本箱バックアップ-${day()}.json`,JSON.stringify({specimens:all}),'application/json');
+  else if(el.id==='csv')csv();
+});
+/* 検索欄は作り直さず、結果だけ更新する（日本語入力が切れないように） */
+document.addEventListener('input',e=>{
+  if(e.target.id==='q')F.q=e.target.value;else if(e.target.dataset.f)F[e.target.dataset.f]=e.target.value;else return;
+  $('#results').innerHTML=results();
+});
+document.addEventListener('change',e=>{if(e.target.id==='restore'){const f=e.target.files[0];e.target.value='';if(f)restore(f)}});
+document.addEventListener('toggle',e=>{const p=e.target.dataset?.path;if(p)open_[p]=e.target.open},true);
+
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+open().then(reload).then(render).catch(e=>{console.error(e);$('#view').innerHTML='<div class="card">データを開けませんでした。プライベートブラウズを解除してください。</div>'});
