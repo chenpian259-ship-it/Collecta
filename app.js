@@ -163,7 +163,7 @@ document.addEventListener('click',e=>{
   else if(el.dataset.show)show(el.dataset.show);
   else if(el.dataset.name){F.q=el.dataset.name;render()}
   else if(el.id==='clear'){Object.assign(F,{month:'',from:'',to:'',pref:'',place:''});render()}
-  else if(el.id==='backup')download(`標本箱バックアップ-${day()}.json`,JSON.stringify({specimens:all}),'application/json');
+  else if(el.id==='backup')download(`Collectaバックアップ-${day()}.json`,JSON.stringify({specimens:all}),'application/json');
   else if(el.id==='csv')csv();
 });
 /* 検索欄は作り直さず、結果だけ更新する（日本語入力が切れないように） */
