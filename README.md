@@ -1,6 +1,6 @@
 
 ## みんなと共有する機能（Supabase）
-1. Supabase の SQL Editor に `collecta.sql` を全部貼って Run
+1. Supabase の SQL Editor に `collecta.sql`、続けて `collecta2.sql` を全部貼って Run
 2. Authentication → URL Configuration → Redirect URLs に、公開しているアプリのURLを追加
 3. `config.js` には URL と publishable キーだけを入れる（secret キーは入れない）
 

@@ -2,11 +2,14 @@
 /* みんなの標本（共有・SNS）。app.js の $ esc opts toast dlg PREFS を使う */
 const Social=(()=>{
 const C=window.CONFIG||{};
-let db,me=null,prof=null,admin=false,ready=null,googleOn=false,failed='';
+let v2=false,unread=false,shared=new URLSearchParams(location.search).get('s'),db,me=null,prof=null,admin=false,ready=null,googleOn=false,failed='';
 const V={mode:'new',q:'',country:'',region:'',month:'',list:[],more:false,summary:null,busy:false,seq:0};
-const names=new Map(),liked=new Set();
+const names=new Map(),avatars=new Map(),liked=new Set();
+const av=(id,cls='')=>avatars.get(id)?`<img class="av ${cls}" src="${esc(avatars.get(id))}" alt="">`:`<span class="av ${cls}">${esc([...(names.get(id)||'?')][0])}</span>`;
+const keep=p=>{names.set(p.id,p.name);avatars.set(p.id,/^data:image\/jpeg;base64,/.test(p.avatar)?p.avatar:'')};
 const COUNTRIES='日本 韓国 中国 台湾 フィリピン ベトナム タイ ラオス カンボジア ミャンマー マレーシア シンガポール インドネシア インド ネパール スリランカ モンゴル ロシア トルコ イスラエル イギリス フランス ドイツ イタリア スペイン ポルトガル オランダ ベルギー スイス オーストリア ポーランド チェコ ギリシャ スウェーデン ノルウェー フィンランド デンマーク アメリカ カナダ メキシコ コスタリカ パナマ コロンビア エクアドル ペルー ブラジル ボリビア チリ アルゼンチン エジプト モロッコ ケニア タンザニア ウガンダ カメルーン コンゴ 南アフリカ マダガスカル オーストラリア ニュージーランド パプアニューギニア'.split(' ');
 const icon=d=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const BELL=icon('M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4'),SHARE=icon('M12 15V4M8 8l4-4 4 4M6 12H5v8h14v-8h-1');
 const HEART=icon('M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'),TALK=icon('M4 5h16v11H9l-5 4z');
 const hashAtStart=location.hash;
 
@@ -33,10 +36,11 @@ const loginBox=()=>`<div class="card center"><b>ログインすると参加で�
 async function onSession(s){
   const next=s?.user||null;
   if(next?.id===me?.id&&ready!==null)return;
-  me=next;prof=null;admin=false;liked.clear();
+  me=next;prof=null;admin=false;unread=false;liked.clear();
   if(me&&ready!==false){
     prof=(await db.from('col_profiles').select('*').eq('id',me.id).maybeSingle()).data;
-    admin=!!(await db.rpc('is_admin')).data;
+    admin=!!(await db.rpc('is_admin')).data;if(prof)keep(prof);
+    await checkUnread();
   }
 }
 /* 名前とルールへの同意。ログイン先の本名は自動で入れない */
@@ -54,10 +58,27 @@ function join(then){
     try{check(await db.from('col_profiles').insert({id:me.id,name}));prof={id:me.id,name,bio:''};names.set(me.id,name);dlg.close();then()}catch(err){fail(err)}};
 }
 
+/* ---- 通知 ---- */
+const seenKey=()=>'collecta-seen-'+me.id;
+const seen=()=>{try{return localStorage.getItem(seenKey())||''}catch{return ''}};
+async function activity(){const{data,error}=await db.rpc('col_activity');if(error)throw error;return data||[]}
+async function checkUnread(){
+  if(!v2||!me)return;
+  try{const a=await activity();unread=a.length>0&&new Date(a[0].at)>new Date(seen()||0)}catch(e){console.error(e)}
+}
+async function openActivity(){
+  const a=await activity(),last=new Date(seen()||0);await loadNames(a.map(x=>x.actor));
+  const text={like:x=>`が「${x.title}」にいいねしました`,comment:x=>`が「${x.title}」にコメント：${x.body}`,follow:()=>'があなたをフォローしました'};
+  sheet(`<h2>通知</h2>${a.map(x=>`<button class="note ${new Date(x.at)>last?'new':''}" data-s="${x.specimen?'open':'user'}" data-id="${x.specimen||x.actor}">${av(x.actor)}<span class="grow"><b>${esc(names.get(x.actor)||'')}</b>${esc(text[x.kind](x))}<span class="sub">${ago(x.at)}</span></span></button>`).join('')||'<p class="sub">まだありません。標本を公開すると、反応がここに届きます。</p>'}<button class="wide" data-s="close">閉じる</button>`);
+  if(a.length)try{localStorage.setItem(seenKey(),a[0].at)}catch{}
+  unread=false;redraw();
+}
+const ago=t=>{const m=Math.max(0,(Date.now()-new Date(t))/6e4);return m<1?'たった今':m<60?`${m|0}分前`:m<1440?`${m/60|0}時間前`:m<10080?`${m/1440|0}日前`:when(t)};
+
 /* ---- 読みこみ ---- */
 async function loadNames(ids){
   const need=[...new Set(ids)].filter(i=>!names.has(i));
-  if(need.length)for(const p of check(await db.from('col_profiles').select('id,name').in('id',need)))names.set(p.id,p.name);
+  if(need.length)for(const p of check(await db.from('col_profiles').select(v2?'id,name,avatar':'id,name').in('id',need)))keep(p);
 }
 async function loadLiked(ids){
   if(!me||!ids.length)return;
@@ -77,7 +98,9 @@ async function load(more){
   if(!ready)return;
   const seq=++V.seq;V.busy=true;if(!more){V.list=[];V.summary=null}redraw();
   try{
-    let q=db.from('col_specimens').select('*').order('created_at',{ascending:false}).range(more?V.list.length:0,(more?V.list.length:0)+19);
+    let q=db.from('col_specimens').select('*');
+    if(V.mode==='top')q=q.order('like_count',{ascending:false});
+    q=q.order('created_at',{ascending:false}).range(more?V.list.length:0,(more?V.list.length:0)+19);
     if(V.mode==='follow'){
       const ids=me?check(await db.from('col_follows').select('followee').eq('follower',me.id)).map(f=>f.followee):[];
       q=ids.length?q.in('owner',ids):null;
@@ -87,15 +110,26 @@ async function load(more){
     let summary=V.summary;
     if(!more&&V.mode==='new'&&(V.q||V.country||V.region||V.month))summary=check(await filter(db.from('col_specimens').select('country,region,month')).order('created_at',{ascending:false}).limit(500));
     if(seq!==V.seq)return;
+    if(!more&&(V.mode==='new'||V.mode==='follow'))V.suggest=await suggest();
+    if(seq!==V.seq)return;
     V.list=more?[...V.list,...rows]:rows;V.more=rows.length===20;V.summary=summary;
   }catch(e){if(seq===V.seq)fail(e)}
   V.busy=false;redraw();
 }
 
+/* 最近投稿した、まだフォローしていない人 */
+async function suggest(){
+  const recent=check(await db.from('col_specimens').select('owner').order('created_at',{ascending:false}).limit(60)).map(r=>r.owner);
+  const mine=me?check(await db.from('col_follows').select('followee').eq('follower',me.id)).map(f=>f.followee):[];
+  const ids=[...new Set(recent)].filter(i=>i!==me?.id&&!mine.includes(i)).slice(0,10);await loadNames(ids);return ids;
+}
+
 /* ---- 画面 ---- */
-const postCard=s=>`<div class="card post"><button class="who" data-s="user" data-id="${s.owner}"><span class="av">${esc([...(names.get(s.owner)||'?')][0])}</span>${esc(names.get(s.owner)||'')}<span class="sub">${when(s.created_at)}</span></button>
-  <button class="body" data-s="open" data-id="${s.id}">${s.photo?`<img src="${esc(photoUrl(s.photo))}" loading="lazy" alt="">`:''}<b>${esc(s.name)}</b><span class="sci">${esc(s.sci)}</span><span class="sub">${esc([(s.found_on||'').replaceAll('-','/'),where(s)].filter(Boolean).join(' '))}</span></button>
-  <div class="row"><button class="act ${liked.has(s.id)?'on':''}" data-s="like" data-id="${s.id}" aria-label="いいね">${HEART}${s.like_count}</button><button class="act" data-s="open" data-id="${s.id}" aria-label="コメント">${TALK}${s.comment_count}</button></div></div>`;
+const people=()=>V.suggest?.length&&!V.q?`<p class="sub">おすすめの人</p><div class="people">${V.suggest.map(i=>`<button data-s="user" data-id="${i}">${av(i,'big-av')}<span>${esc(names.get(i)||'')}</span></button>`).join('')}</div>`:'';
+const postCard=s=>`<div class="card post"><button class="who" data-s="user" data-id="${s.owner}">${av(s.owner)}<span>${esc(names.get(s.owner)||'')}<span class="sub">${esc(where(s))}</span></span></button>
+  ${s.photo?`<button class="shot" data-photo="${s.id}" aria-label="${esc(s.name)}を開く（2回押すといいね）"><img src="${esc(photoUrl(s.photo))}" loading="lazy" alt=""></button>`:''}
+  <div class="row acts"><button class="act ${liked.has(s.id)?'on':''}" data-s="like" data-id="${s.id}" aria-label="いいね">${HEART}${s.like_count}</button><button class="act" data-s="open" data-id="${s.id}" aria-label="コメント">${TALK}${s.comment_count}</button><span class="grow"></span><button class="act" data-s="share" data-id="${s.id}" aria-label="シェア">${SHARE}</button></div>
+  <button class="body" data-s="open" data-id="${s.id}"><b>${esc(s.name)}</b><span class="sci">${esc(s.sci)}</span>${s.caption?`<span class="cap">${esc(s.caption)}</span>`:''}<span class="sub">${esc((s.found_on||'').replaceAll('-','/'))}${s.found_on?' 採集・':''}${ago(s.created_at)}に投稿</span></button></div>`;
 const listHtml=empty=>V.list.map(postCard).join('')+(V.busy?'<p class="sub center">読みこみ中…</p>':V.list.length?'':`<div class="card sub">${empty}</div>`)+(V.more&&!V.busy?'<button class="wide" data-s="more">もっと見る</button>':'');
 function summary(){
   const a=V.summary;if(!a?.length)return '';
@@ -111,18 +145,19 @@ function filters(){
    <details class="card" ${used?'open':''}><summary>国・地域・月でしぼる</summary>
    <label>国<select name="country">${opts(COUNTRIES.map(c=>[c,c]),V.country,'すべて')}</select></label>
    ${V.country==='日本'?`<label>都道府県<select name="region">${opts(PREFS.filter(p=>p!=='海外').map(p=>[p,p]),V.region,'すべて')}</select></label>`:''}
-   <label>月<select name="month">${opts([...Array(12)].map((_,i)=>[String(i+1),`${i+1}月`]),V.month,'すべて')}</select></label></details>
-   <button class="wide pri">検索</button></form>`;
+   <label>月<select name="month">${opts([...Array(12)].map((_,i)=>[String(i+1),`${i+1}月`]),V.month,'すべて')}</select></label>
+   <button class="wide pri">検索</button></details></form>`;
 }
 function view(){
   if(ready===false)return '<div class="card">共有機能は準備中です。<p class="sub">データベースの設定（collecta.sql）が終わると使えます。</p></div>';
   if(ready===null)return `<div class="card sub">${failed||'接続しています…'}</div>`;
-  const seg=`<div class="seg">${[['new','新着'],['follow','フォロー中'],['me','自分']].map(([k,n])=>`<button data-s="mode" data-m="${k}" class="${V.mode===k?'on':''}">${n}</button>`).join('')}</div>`;
-  if(V.mode==='new')return seg+filters()+summary()+listHtml('まだ公開された標本がありません。「さがす」で自分の標本を開くと、公開できます。');
+  const seg=`<div class="row"><div class="seg grow">${[['new','新着'],['top','人気'],['follow','フォロー'],['me','自分']].map(([k,n])=>`<button data-s="mode" data-m="${k}" class="${V.mode===k?'on':''}">${n}</button>`).join('')}</div>${me&&v2?`<button class="bell ${unread?'dot':''}" data-s="activity" aria-label="通知">${BELL}</button>`:''}</div>`;
+  if(V.mode==='new')return seg+filters()+people()+summary()+listHtml('まだ公開された標本がありません。「さがす」で自分の標本を開くと、公開できます。');
+  if(V.mode==='top')return seg+listHtml('まだ公開された標本がありません。');
   if(!me)return seg+loginBox();
-  if(V.mode==='follow')return seg+listHtml('フォローしている人の標本がここに並びます。名前を押すとフォローできます。');
+  if(V.mode==='follow')return seg+people()+listHtml('フォローしている人の標本がここに並びます。名前を押すとフォローできます。');
   if(!prof)return seg+'<div class="card center"><p>名前を決めると参加できます。</p><button class="wide pri" data-s="join">参加する</button><button class="wide" data-s="logout">ログアウト</button></div>';
-  return seg+`<div class="card"><div class="row"><span class="av big-av">${esc([...prof.name][0])}</span><b class="grow">${esc(prof.name)}</b></div><p>${esc(prof.bio)}</p>
+  return seg+`<div class="card"><div class="row">${av(me.id,'big-av')}<b class="grow">${esc(prof.name)}</b></div><p>${esc(prof.bio)}</p>
    <button class="wide" data-s="user" data-id="${me.id}">公開している標本を見る</button><button class="wide" data-s="edit-profile">プロフィールを編集</button><button class="wide" data-s="blocks">ブロックした人</button>
    ${admin?'<button class="wide" data-s="reports">通報の確認（管理者）</button>':''}<button class="wide" data-s="logout">ログアウト</button><button class="wide warn" data-s="leave">公開したデータを全部消す</button></div>`;
 }
@@ -136,15 +171,15 @@ async function openSpecimen(id){
   await loadNames([s.owner,...com.map(c=>c.user_id)]);await loadLiked([id]);
   const row=(k,v)=>v?`<div class="row line"><span class="sub k">${k}</span><span class="grow">${esc(v)}</span></div>`:'';
   const mine=me?.id===s.owner;
-  sheet(`<button class="who" data-s="user" data-id="${s.owner}"><span class="av">${esc([...(names.get(s.owner)||'?')][0])}</span>${esc(names.get(s.owner)||'')}</button>
-   ${s.photo?`<img class="big" src="${esc(photoUrl(s.photo))}" alt="">`:''}<h2>${esc(s.name)}</h2><div class="sci">${esc(s.sci)}</div>
+  sheet(`<button class="who" data-s="user" data-id="${s.owner}">${av(s.owner)}${esc(names.get(s.owner)||'')}</button>
+   ${s.photo?`<img class="big" src="${esc(photoUrl(s.photo))}" alt="">`:''}<h2>${esc(s.name)}</h2><div class="sci">${esc(s.sci)}</div>${s.caption?`<p class="cap">${esc(s.caption)}</p>`:''}
    ${row('分類',[s.ord,s.family].filter(Boolean).join(' / '))}${row('採集日',(s.found_on||'').replaceAll('-','/'))}${row('場所',where(s))}
    ${s.lat!=null&&s.lng!=null?`<div class="row line"><span class="sub k">地図</span><a target="_blank" rel="noopener" href="https://maps.apple.com/?ll=${+s.lat},${+s.lng}&z=10">おおよその位置</a></div>`:''}
    ${row('性別',s.sex)}${row('頭数',s.num+'頭')}${row('採集者',s.collector)}${row('メモ',s.note)}
-   <div class="row"><button class="act ${liked.has(id)?'on':''}" data-s="like" data-id="${id}">${HEART}${s.like_count}</button><span class="grow"></span>
+   <div class="row"><button class="act ${liked.has(id)?'on':''}" data-s="like" data-id="${id}">${HEART}${s.like_count}</button><span class="grow"></span><button data-s="share" data-id="${id}">シェア</button>
    ${mine||admin?`<button class="warn" data-s="remove" data-id="${id}">公開をやめる</button>`:''}${mine?'':`<button data-s="report" data-id="${id}">通報</button>`}</div>
    <h3>コメント・同定（種の見分け）</h3>
-   ${com.map(c=>`<div class="com"><button class="who" data-s="user" data-id="${c.user_id}">${esc(names.get(c.user_id)||'')}</button><p>${esc(c.body)}</p><span class="sub">${when(c.created_at)}</span>
+   ${com.map(c=>`<div class="com"><button class="who" data-s="user" data-id="${c.user_id}">${av(c.user_id)}${esc(names.get(c.user_id)||'')}</button><p>${esc(c.body)}</p><span class="sub">${when(c.created_at)}</span>
      ${me&&(c.user_id===me.id||mine||admin)?`<button class="link" data-s="del-com" data-id="${c.id}" data-sid="${id}">削除</button>`:''}${me&&c.user_id!==me.id?`<button class="link" data-s="report" data-id="${id}" data-c="${c.id}">通報</button>`:''}</div>`).join('')||'<p class="sub">まだコメントはありません</p>'}
    <form id="cf"><textarea name="body" rows="2" maxlength="500" placeholder="例：これはアオドウガネだと思います" required></textarea><button class="wide pri">送る</button></form>
    <button class="wide" data-s="close">閉じる</button>`);
@@ -155,7 +190,7 @@ async function openSpecimen(id){
 /* ---- ユーザー ---- */
 async function openUser(id){
   const p=check(await db.from('col_profiles').select('*').eq('id',id).maybeSingle());if(!p)return toast('この人は退会しました');
-  names.set(id,p.name);
+  keep(p);
   const count=async(t,k)=>(await db.from(t).select('*',{count:'exact',head:true}).eq(k,id)).count||0;
   const[posts,followers,following]=await Promise.all([count('col_specimens','owner'),count('col_follows','followee'),count('col_follows','follower')]);
   const list=check(await db.from('col_specimens').select('*').eq('owner',id).order('created_at',{ascending:false}).limit(60));
@@ -164,7 +199,7 @@ async function openUser(id){
     follows=!!check(await db.from('col_follows').select('followee').eq('follower',me.id).eq('followee',id)).length;
     blocked=!!check(await db.from('col_blocks').select('blocked').eq('blocker',me.id).eq('blocked',id)).length;
   }
-  sheet(`<div class="row"><span class="av big-av">${esc([...p.name][0])}</span><h2 class="grow">${esc(p.name)}</h2></div><p>${esc(p.bio)}</p>
+  sheet(`<div class="row">${av(id,'big-av')}<h2 class="grow">${esc(p.name)}</h2></div><p>${esc(p.bio)}</p>
    <div class="nums three"><div><b>${posts}</b>標本</div><div><b>${followers}</b>フォロワー</div><div><b>${following}</b>フォロー中</div></div>
    ${me?.id===id?'':`<div class="row"><button class="grow ${follows?'':'pri'}" data-s="follow" data-id="${id}" data-on="${follows?1:''}">${follows?'フォローをやめる':'フォローする'}</button><button data-s="block" data-id="${id}" data-on="${blocked?1:''}">${blocked?'ブロック解除':'ブロック'}</button></div>`}
    <div class="grid">${list.map(s=>`<button data-s="open" data-id="${s.id}">${s.photo?`<img src="${esc(photoUrl(s.photo))}" loading="lazy" alt="">`:''}<span>${esc(s.name)}</span></button>`).join('')}</div>
@@ -172,7 +207,7 @@ async function openUser(id){
 }
 
 /* ---- 自分の標本を公開する ---- */
-const myPost=async localId=>check(await db.from('col_specimens').select('id,photo').eq('owner',me.id).eq('local_id',localId).maybeSingle());
+const myPost=async localId=>check(await db.from('col_specimens').select(v2?'id,photo,caption':'id,photo').eq('owner',me.id).eq('local_id',localId).maybeSingle());
 async function publishBox(x){
   const box=$('#pub');if(!box||!ready)return;
   if(!me){box.innerHTML='<p class="sub">「みんな」でログインすると、この標本を世界に公開できます。</p>';return}
@@ -188,6 +223,7 @@ function publishForm(x,post){
   const abroad=x.pref==='海外';
   sheet(`<form id="pf"><h2>${post?'公開内容を更新':'みんなに公開'}</h2><p class="sub">ここに出ている内容が、世界中の人に見えます。保管場所と標本番号は公開されません。</p>
    ${x.photo?`<img class="big" src="${esc(x.photo)}" alt="">`:''}<b>${esc(x.name)}</b><span class="sci">${esc(x.sci)}</span><p class="sub">${esc([(x.date||'').replaceAll('-','/'),x.sex,(x.count||1)+'頭'].filter(Boolean).join('・'))}</p>
+   ${v2?`<label>ひとこと（採ったときのことなど）<textarea name="caption" rows="2" maxlength="300">${esc(post?.caption||'')}</textarea></label>`:''}
    <label>国<select name="country">${opts(COUNTRIES.map(c=>[c,c]),abroad?'':'日本','選んでください')}</select></label>
    <label>都道府県・州<input name="region" maxlength="40" value="${esc(abroad?'':x.pref)}"></label>
    <label>地名（空欄にできます。自宅の場所は書かないで）<input name="place" maxlength="60" value="${esc(x.place)}"></label>
@@ -203,7 +239,7 @@ function publishForm(x,post){
       check(await db.from('col_specimens').upsert({owner:me.id,local_id:x.id,name:x.name.slice(0,60),sci:(x.sci||'').slice(0,80),ord:(x.order||'').slice(0,40),family:(x.family||'').slice(0,40),
         found_on:x.date||null,country:el.country.value,region:el.region.value.trim(),place:el.place.value.trim().slice(0,60),
         lat:el.pos?.checked?+(+x.lat).toFixed(1):null,lng:el.pos?.checked?+(+x.lng).toFixed(1):null,sex:x.sex||'',num:Math.min(99999,Math.max(1,Math.round(+x.count)||1)),
-        collector:el.col?.checked?x.collector.slice(0,40):'',note:el.memo?.checked?x.note.slice(0,1000):'',photo:path},{onConflict:'owner,local_id'}));
+        collector:el.col?.checked?x.collector.slice(0,40):'',note:el.memo?.checked?x.note.slice(0,1000):'',photo:path,...(v2?{caption:el.caption.value.trim()}:{})},{onConflict:'owner,local_id'}));
       if(post?.photo)await db.storage.from('collecta').remove([post.photo]);
       dlg.close();toast(post?'更新しました':'公開しました');if(isOn())load();
     }catch(err){if(path)await db.storage.from('collecta').remove([path]);btn.disabled=false;btn.textContent=post?'更新する':'公開する';fail(err)}};
@@ -225,12 +261,26 @@ async function onDelete(localId){
   catch(e){console.error(e);toast('公開の状態を確認できませんでした。「みんな」→「自分」で確認してください')}
 }
 
+/* アイコンは正方形に切り抜いて小さくする */
+const square=file=>new Promise((ok,ng)=>{const img=new Image(),src=URL.createObjectURL(file);
+  img.onload=()=>{const n=Math.min(img.width,img.height),c=document.createElement('canvas');c.width=c.height=128;
+    c.getContext('2d').drawImage(img,(img.width-n)/2,(img.height-n)/2,n,n,0,0,128,128);URL.revokeObjectURL(src);ok(c.toDataURL('image/jpeg',0.8))};
+  img.onerror=()=>ng(new Error('image'));img.src=src});
+
+/* 写真：1回で開く、2回でいいね */
+let tap=null;
+document.addEventListener('click',e=>{const el=e.target.closest('[data-photo]');if(!el||!db)return;const id=el.dataset.photo;
+  if(tap?.id===id){clearTimeout(tap.t);tap=null;
+    el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),700);
+    if(!liked.has(id))setTimeout(()=>{const btn=el.parentElement.querySelector('[data-s=like]');if(btn)ACT.like(btn)},700)}
+  else{clearTimeout(tap?.t);tap={id,t:setTimeout(()=>{tap=null;openSpecimen(id).catch(fail)},300)}}});
+
 /* ---- 操作 ---- */
 const ACT={
   login:el=>signIn(el.dataset.p),
   close:()=>dlg.close(),
   join:()=>join(()=>render()),
-  mode:el=>{V.mode=el.dataset.m;if(V.mode==='me'){V.seq++;V.busy=false;V.list=[];render()}else load()},
+  mode:el=>{V.mode=el.dataset.m;checkUnread().then(()=>{if(V.mode==='me')redraw()});if(V.mode==='me'){V.seq++;V.busy=false;V.list=[];render()}else load()},
   more:()=>load(true),
   open:el=>openSpecimen(el.dataset.id),
   user:el=>openUser(el.dataset.id),
@@ -254,10 +304,17 @@ const ACT={
     try{check(await db.from('col_reports').insert({specimen_id:el.dataset.id,comment_id:el.dataset.c?+el.dataset.c:null,reason:reason.trim().slice(0,300)}));toast('通報しました')}catch(e){fail(e)}}),
   'del-com':async el=>{if(!confirm('コメントを削除しますか？'))return;check(await db.from('col_comments').delete().eq('id',+el.dataset.id));const x=V.list.find(v=>v.id===el.dataset.sid);if(x)x.comment_count--;redraw();await openSpecimen(el.dataset.sid)},
   remove:async el=>{if(!confirm('この公開を取り下げますか？'))return;const s=await getSpecimen(el.dataset.id);await unpublish(s);dlg.close();toast('取り下げました');redraw()},
-  'edit-profile':()=>{sheet(`<form id="ef"><h2>プロフィール</h2><label>名前<input name="name" maxlength="20" required value="${esc(prof.name)}"></label><label>ひとこと（好きな虫など）<textarea name="bio" rows="3" maxlength="200">${esc(prof.bio)}</textarea></label>
+  'edit-profile':()=>{let avatar=prof.avatar||'';
+    sheet(`<form id="ef"><h2>プロフィール</h2>${v2?'<div class="center" id="avp"></div><label class="btn wide">アイコンの写真を選ぶ<input type="file" id="avf" accept="image/*" hidden></label>':''}<label>名前<input name="name" maxlength="20" required value="${esc(prof.name)}"></label><label>ひとこと（好きな虫など）<textarea name="bio" rows="3" maxlength="200">${esc(prof.bio)}</textarea></label>
       <div class="row"><span class="grow"></span><button type="button" data-s="close">やめる</button><button class="pri">保存</button></div></form>`);
+    const show=()=>{if(v2)$('#avp').innerHTML=avatar?`<img class="av huge" src="${esc(avatar)}" alt="">`:''};show();
+    if(v2)$('#avf').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{avatar=await square(file);show()}catch(err){toast('画像を読み込めません')}};
     $('#ef').onsubmit=async e=>{e.preventDefault();const name=e.target.elements.name.value.trim(),bio=e.target.elements.bio.value.trim();if(!name)return;
-      try{check(await db.from('col_profiles').update({name,bio}).eq('id',me.id));Object.assign(prof,{name,bio});names.set(me.id,name);dlg.close();render()}catch(err){fail(err)}}},
+      const next={name,bio,...(v2?{avatar}:{})};
+      try{check(await db.from('col_profiles').update(next).eq('id',me.id));Object.assign(prof,next);keep(prof);dlg.close();render()}catch(err){fail(err)}}},
+  activity:()=>openActivity(),
+  share:async el=>{const x=await getSpecimen(el.dataset.id);if(!x)return;const url=location.origin+location.pathname+'?s='+x.id;
+    try{if(navigator.share)await navigator.share({title:'Collecta',text:`${x.name}の標本`,url});else{await navigator.clipboard.writeText(url);toast('リンクをコピーしました')}}catch(e){if(e.name!=='AbortError')toast('シェアできませんでした')}},
   blocks:async()=>{const ids=check(await db.from('col_blocks').select('blocked').eq('blocker',me.id)).map(b=>b.blocked);await loadNames(ids);
     sheet(`<h2>ブロックした人</h2>${ids.map(i=>`<button class="wide" data-s="user" data-id="${i}">${esc(names.get(i)||'')}</button>`).join('')||'<p class="sub">いません</p>'}<button class="wide" data-s="close">閉じる</button>`)},
   reports:async()=>{const r=check(await db.from('col_reports').select('*').order('created_at',{ascending:false}).limit(100));
@@ -279,6 +336,7 @@ async function start(){
   if(!C.SUPABASE_URL){ready=false;return}
   if(/\bLine\//.test(navigator.userAgent)&&!/openExternalBrowser=1/.test(location.search)){location.replace(location.pathname+'?openExternalBrowser=1');return}
   fetch(`${C.SUPABASE_URL}/auth/v1/settings`,{headers:{apikey:C.SUPABASE_ANON_KEY}}).then(r=>r.json()).then(s=>{if(s.external?.google){googleOn=true;redraw()}}).catch(()=>{});
+  if(shared)tab='social';
   if(/access_token=|error_description=/.test(hashAtStart)){tab='social';if(/error_description=/.test(hashAtStart))setTimeout(()=>toast('ログインできませんでした'),500)}
   const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
   s.onerror=()=>{failed='接続できません。通信できる場所で開き直してください。';redraw()};
@@ -289,7 +347,9 @@ async function start(){
     const test=await db.from('col_specimens').select('id').limit(1);
     if(test.error&&/42P01|PGRST205/.test(test.error.code)){ready=false;redraw();return}
     check(test);
+    v2=!(await db.from('col_profiles').select('avatar').limit(1)).error;
     await onSession(data.session);ready=true;redraw();load();
+    if(shared&&/^[\w-]{1,40}$/.test(shared)){history.replaceState(null,'',location.pathname);openSpecimen(shared).catch(fail)}
     db.auth.onAuthStateChange((ev,sess)=>{if(ev==='SIGNED_IN'||ev==='SIGNED_OUT')setTimeout(async()=>{const before=me?.id;await onSession(sess);if(before!==me?.id)load()},0)});
   }catch(e){console.error(e);failed='接続できません。時間をおいて開き直してください。';redraw()}};
   document.head.appendChild(s);
