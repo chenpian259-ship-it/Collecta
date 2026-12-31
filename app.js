@@ -63,9 +63,10 @@ stats(){
   <div class="card"><b>バックアップ</b><p class="sub">データはこの端末の中だけに保存されます。機種変更や消えたときのために、ときどき保存してください。</p>
    <button class="wide pri" id="backup">全部を保存（写真込み）</button><label class="btn wide">保存したファイルから戻す<input type="file" id="restore" accept=".json,application/json" hidden></label>
    <button class="wide" id="csv">表（CSV）で書き出す</button></div>`;
-}};
+},
+social(){return Social.view()}};
 
-const TABS=[['search','さがす'],['tree','分類'],['add','＋追加'],['stats','まとめ']];
+const TABS=[['search','さがす'],['tree','分類'],['add','＋追加'],['social','みんな'],['stats','まとめ']];
 function render(){
   $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
   $('#title').textContent=TABS.find(t=>t[0]===tab)[1];
@@ -81,13 +82,15 @@ function show(id){
   ${row('標本番号',x.no)}${row('分類',[x.order,x.family].filter(Boolean).join(' / '))}${row('採集日',(x.date||'').replaceAll('-','/'))}${row('場所',place(x))}
   ${x.lat?`<div class="row line"><span class="sub k">地図</span><a target="_blank" rel="noopener" href="https://maps.apple.com/?q=${encodeURIComponent(x.lat+','+x.lng)}">${esc(x.lat)}, ${esc(x.lng)}</a></div>`:''}
   ${row('性別',x.sex)}${row('頭数',x.count+'頭')}${row('採集者',x.collector)}${row('保管場所',x.box)}${row('メモ',x.note)}
+ <div id="pub"></div>
   <div class="row"><button data-a="del" class="warn">削除</button><button data-a="copy">複製</button><span class="grow"></span><button data-a="close">閉じる</button><button data-a="edit" class="pri">編集</button></div>`;
   dlg.onclick=async e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;
     if(a==='close')dlg.close();
     if(a==='edit')form(x);
     if(a==='copy')form({...x,id:null,no:''});
-    if(a==='del'&&confirm('この標本のデータを削除しますか？')){await remove(x.id);dlg.close();render()}};
+    if(a==='del'&&confirm('この標本のデータを削除しますか？')){await Social.onDelete(x.id);await remove(x.id);dlg.close();render()}};
   dlg.open||dlg.showModal();
+  Social.publishBox(x);
 }
 
 /* ---- 入力 ---- */
