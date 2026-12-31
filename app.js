@@ -70,6 +70,7 @@ const TABS=[['search','さがす'],['tree','分類'],['add','＋追加'],['socia
 function render(){
   $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
   $('#title').textContent=TABS.find(t=>t[0]===tab)[1];
+  document.body.classList.toggle('sns',tab==='social');
   $('#view').innerHTML=VIEWS[tab]();
 }
 
@@ -78,6 +79,7 @@ const dlg=$('#dlg');
 function show(id){
   const x=all.find(v=>v.id===id);if(!x)return;
   const row=(k,v)=>v?`<div class="row line"><span class="sub k">${k}</span><span class="grow">${esc(v)}</span></div>`:'';
+  dlg.className='';
   dlg.innerHTML=`${x.photo?`<img class="big" src="${esc(x.photo)}" alt="">`:''}<h2>${esc(x.name)}</h2><div class="sci">${esc(x.sci)}</div>
   ${row('標本番号',x.no)}${row('分類',[x.order,x.family].filter(Boolean).join(' / '))}${row('採集日',(x.date||'').replaceAll('-','/'))}${row('場所',place(x))}
   ${x.lat?`<div class="row line"><span class="sub k">地図</span><a target="_blank" rel="noopener" href="https://maps.apple.com/?q=${encodeURIComponent(x.lat+','+x.lng)}">${esc(x.lat)}, ${esc(x.lng)}</a></div>`:''}
@@ -104,7 +106,7 @@ function form(old){
   let photo=x.photo||'',lat=x.lat||'',lng=x.lng||'';
   const uniq=(i,k)=>[...new Set([...SPECIES.map(s=>s[i]),...all.map(v=>v[k])].filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
   const input=(k,label,extra='')=>`<label>${label}<input name="${k}" value="${esc(x[k])}" ${extra}></label>`;
-  dlg.onclick=null;
+  dlg.onclick=null;dlg.className='';
   dlg.innerHTML=`<form><h2>${old?.id?'標本を編集':'標本を追加'}</h2>
   ${input('name','和名（種名）','required list="names" autocomplete="off"')}<datalist id="names">${uniq(0,'name')}</datalist>
   ${input('sci','学名','autocapitalize="off"')}
