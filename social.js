@@ -452,25 +452,64 @@ function mypage(){
   return profileView(V.own,true,`<button data-s="edit-profile">プロフィールを編集</button><button data-s="menu">設定</button>`);
 }
 
+/* ---- 初めて開いた人への案内：1. ホーム画面に追加 → 2. LINEでログイン ---- */
+let installer=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;const b=$('#w-install');if(b)b.hidden=false});
+const flag=(k,v)=>{try{if(v)localStorage.setItem(k,'1');return !!localStorage.getItem(k)}catch{return true}};
+const hasSession=()=>{try{return !!localStorage.getItem('collecta-auth')}catch{return true}};
+const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let wel=null,step='';
+function closeWelcome(){wel?.close();wel?.remove();wel=null;step=''}
+function welcome(){
+  if(!wel){
+    wel=document.createElement('dialog');wel.id='welcome';document.body.appendChild(wel);
+    wel.addEventListener('cancel',e=>{e.preventDefault();next(true)});
+  }
+  if(!standalone()&&!flag('collecta-asked-install')){
+    step='install';
+    const how=isIOS()?['画面の共有ボタン（四角から上向きの矢印）を押す','「ホーム画面に追加」を押す','右上の「追加」を押す']:['ブラウザ右上のメニュー（︙）を押す','「ホーム画面に追加」または「アプリをインストール」を押す','「インストール」を押す'];
+    wel.innerHTML=`<img src="icon-192.png" alt=""><h2>Collectaをインストールしますか？</h2><p class="sub">ホーム画面に追加すると、アプリのように使えます。</p>
+      <button class="wide pri" id="w-install" ${installer?'':'hidden'}>インストールする</button>
+      <ol>${how.map(t=>`<li>${t}</li>`).join('')}</ol><p class="sub">追加できたら、ホーム画面のCollectaアイコンから開いてください。</p>
+      <button class="wide" id="w-next">追加した・あとで</button>`;
+  }else if(!hasSession()&&!flag('collecta-asked-login')&&ready!==false){
+    step='login';
+    wel.innerHTML=`<img src="icon-192.png" alt=""><h2>LINEでログインしてください</h2><p class="sub">ログインすると、標本の公開、いいね、コメント、同定相談、共同研究が使えます。</p>
+      <button class="wide line-btn" id="w-line" ${db?'':'disabled'}>${db?'LINEでログイン':'接続しています…'}</button>
+      ${googleOn?'<button class="wide" id="w-google">Googleでログイン</button>':''}
+      <button class="link" id="w-skip">ログインせずに使う</button>`;
+  }else return closeWelcome();
+  wel.open||wel.showModal();
+}
+function next(){flag(step==='install'?'collecta-asked-install':'collecta-asked-login',true);welcome()}
+document.addEventListener('click',async e=>{
+  const id=e.target.closest('#welcome button')?.id;if(!id)return;
+  if(id==='w-next'||id==='w-skip')next();
+  else if(id==='w-install'&&installer){const ask=installer;installer=null;ask.prompt();const r=await ask.userChoice;if(r.outcome==='accepted')next();else $('#w-install').hidden=true}
+  else if((id==='w-line'||id==='w-google')&&db){flag('collecta-asked-login',true);signIn(id==='w-line'?'custom:line':'google')}
+});
+
 /* ---- はじまり ---- */
 async function start(){
   if(!C.SUPABASE_URL){ready=false;return}
-  if(/\bLine\//.test(navigator.userAgent)&&!/openExternalBrowser=1/.test(location.search)){location.replace(location.pathname+'?openExternalBrowser=1');return}
+  if(/\bLine\//.test(navigator.userAgent)&&!/openExternalBrowser=1/.test(location.search)){const q=new URLSearchParams(location.search);q.set('openExternalBrowser','1');location.replace(location.pathname+'?'+q);return}
   fetch(`${C.SUPABASE_URL}/auth/v1/settings`,{headers:{apikey:C.SUPABASE_ANON_KEY}}).then(r=>r.json()).then(s=>{if(s.external?.google){googleOn=true;redraw()}}).catch(()=>{});
   if(shared)tab='social';
+  if(!/access_token=|error_description=/.test(hashAtStart))addEventListener('DOMContentLoaded',welcome);
   if(/access_token=|error_description=/.test(hashAtStart)){tab='me';if(/error_description=/.test(hashAtStart))setTimeout(()=>toast('ログインできませんでした'),500)}
   const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
-  s.onerror=()=>{failed='接続できません。通信できる場所で開き直してください。';redraw()};
+  s.onerror=()=>{if(step==='login')closeWelcome();failed='接続できません。通信できる場所で開き直してください。';redraw()};
   s.onload=async()=>{try{
     /* Study yoooo! と同じサイトなので、ログイン情報の保存名を分ける */
     db=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{auth:{storageKey:'collecta-auth'}});
     const{data}=await db.auth.getSession();
     const test=await db.from('col_specimens').select('id,status').limit(1);
     const test3=await db.from('col_ids').select('id').limit(1);
-    if([test,test3].some(t=>t.error&&/42P01|42703|PGRST205/.test(t.error.code))){ready=false;redraw();return}
+    if([test,test3].some(t=>t.error&&/42P01|42703|PGRST205/.test(t.error.code))){ready=false;redraw();if(step==='login')closeWelcome();return}
     check(test);
     
     await onSession(data.session);ready=true;redraw();open();
+    if(step==='login'){if(me)closeWelcome();else welcome()}
     if(shared&&/^[\w-]{1,40}$/.test(shared)){history.replaceState(null,'',location.pathname);openSpecimen(shared).catch(fail)}
     db.auth.onAuthStateChange((ev,sess)=>{if(ev==='SIGNED_IN'||ev==='SIGNED_OUT')setTimeout(async()=>{const before=me?.id;await onSession(sess);if(before!==me?.id){redraw();open()}},0)});
   }catch(e){console.error(e);failed='接続できません。時間をおいて開き直してください。';redraw()}};

@@ -85,3 +85,4 @@ nav button{display:flex;flex-direction:column;align-items:center;gap:3px;padding
 nav button[data-tab=add] svg{width:30px;height:30px;color:var(--accent)}
 .qr{display:block;width:200px;max-width:70%;margin:4px auto;border-radius:8px}a.btn{text-decoration:none}a.btn.line-btn{color:#fff}
 .heroshare{background:none;color:#fff;padding:8px 6px}.heroshare svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#welcome{text-align:center;padding:24px 20px}#welcome img{width:72px;height:72px;border-radius:16px}#welcome ol{text-align:left;padding-left:22px;margin:10px 0}#welcome li{margin:4px 0}#welcome .link{margin-top:6px}
