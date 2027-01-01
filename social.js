@@ -415,7 +415,7 @@ const ACT={
     if(paths.length)check(await db.storage.from('collecta').remove(paths));
     check(await db.from('col_profiles').delete().eq('id',me.id));prof=null;names.delete(me.id);liked.clear();toast('消しました');V.own=null;V.mode='new';redraw();open()},
 };
-document.addEventListener('click',e=>{const el=e.target.closest('[data-s]');if(!el||!db)return;e.preventDefault();Promise.resolve(ACT[el.dataset.s]?.(el)).catch(fail)});
+document.addEventListener('click',e=>{const el=e.target.closest('[data-s]');if(!el||(!db&&el.dataset.s!=='close'))return;e.preventDefault();Promise.resolve(ACT[el.dataset.s]?.(el)).catch(fail)});
 document.addEventListener('submit',e=>{if(e.target.id!=='sf')return;e.preventDefault();
   const el=e.target.elements;for(const k of['q','region','family','year','user'])Z[k]=el[k].value.trim();document.activeElement?.blur();search()});
 /* いま開いている画面の内容を読みこむ */
@@ -458,6 +458,24 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;const 
 const flag=(k,v)=>{try{if(v)localStorage.setItem(k,'1');return !!localStorage.getItem(k)}catch{return true}};
 const hasSession=()=>{try{return !!localStorage.getItem('collecta-auth')}catch{return true}};
 const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const howTo=()=>`<ol>${(isIOS()?['画面の共有ボタン（四角から上向きの矢印）を押す','「ホーム画面に追加」を押す','右上の「追加」を押す']:['ブラウザ右上のメニュー（︙）を押す','「ホーム画面に追加」または「アプリをインストール」を押す','「インストール」を押す']).map(t=>`<li>${t}</li>`).join('')}</ol>`;
+/* ブラウザ（サイト）で開いている間は、下にアプリ版をすすめる。×で閉じると、そのタブでは出さない */
+const closed=v=>{try{if(v)sessionStorage.setItem('collecta-banner','1');return !!sessionStorage.getItem('collecta-banner')}catch{return false}};
+function banner(){
+  if(standalone()||closed())return;
+  const b=document.createElement('div');b.id='getapp';
+  b.innerHTML='<img src="icon-192.png" alt=""><span class="grow"><b>アプリ版がおすすめ</b><span class="sub">ホーム画面に追加して使えます</span></span><button class="pri" id="getapp-go">入手する</button><button class="x" id="getapp-x" aria-label="閉じる">×</button>';
+  document.body.appendChild(b);document.body.classList.add('has-getapp');
+}
+const hideBanner=()=>{$('#getapp')?.remove();document.body.classList.remove('has-getapp')};
+addEventListener('appinstalled',()=>{closed(true);hideBanner()});
+addEventListener('DOMContentLoaded',banner);
+document.addEventListener('click',async e=>{
+  const id=e.target.closest('#getapp button')?.id;if(!id)return;
+  if(id==='getapp-x'){closed(true);hideBanner();return}
+  if(installer){const ask=installer;installer=null;ask.prompt();await ask.userChoice;return}
+  sheet(`<h2>アプリの入れ方</h2>${howTo()}<p class="sub">追加できたら、ホーム画面のCollectaアイコンから開いてください。追加済みの人も、そちらから開けます。</p><button class="wide" data-s="close">閉じる</button>`);
+});
 let wel=null,step='';
 function closeWelcome(){wel?.close();wel?.remove();wel=null;step=''}
 function welcome(){
@@ -467,10 +485,9 @@ function welcome(){
   }
   if(!standalone()&&!flag('collecta-asked-install')){
     step='install';
-    const how=isIOS()?['画面の共有ボタン（四角から上向きの矢印）を押す','「ホーム画面に追加」を押す','右上の「追加」を押す']:['ブラウザ右上のメニュー（︙）を押す','「ホーム画面に追加」または「アプリをインストール」を押す','「インストール」を押す'];
     wel.innerHTML=`<img src="icon-192.png" alt=""><h2>Collectaをインストールしますか？</h2><p class="sub">ホーム画面に追加すると、アプリのように使えます。</p>
       <button class="wide pri" id="w-install" ${installer?'':'hidden'}>インストールする</button>
-      <ol>${how.map(t=>`<li>${t}</li>`).join('')}</ol><p class="sub">追加できたら、ホーム画面のCollectaアイコンから開いてください。</p>
+      ${howTo()}<p class="sub">追加できたら、ホーム画面のCollectaアイコンから開いてください。</p>
       <button class="wide" id="w-next">追加した・あとで</button>`;
   }else if(!hasSession()&&!flag('collecta-asked-login')&&ready!==false){
     step='login';

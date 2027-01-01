@@ -86,3 +86,7 @@ nav button[data-tab=add] svg{width:30px;height:30px;color:var(--accent)}
 .qr{display:block;width:200px;max-width:70%;margin:4px auto;border-radius:8px}a.btn{text-decoration:none}a.btn.line-btn{color:#fff}
 .heroshare{background:none;color:#fff;padding:8px 6px}.heroshare svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #welcome{text-align:center;padding:24px 20px}#welcome img{width:72px;height:72px;border-radius:16px}#welcome ol{text-align:left;padding-left:22px;margin:10px 0}#welcome li{margin:4px 0}#welcome .link{margin-top:6px}
+#getapp{position:fixed;left:8px;right:8px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:5;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 10px;box-shadow:0 4px 16px #0003;max-width:620px;margin:auto}
+#getapp img{width:38px;height:38px;border-radius:9px}#getapp .sub{display:block;font-size:12px}#getapp .pri{padding:8px 12px;font-size:14px;white-space:nowrap}#getapp .x{background:none;padding:4px 6px;font-size:20px;color:var(--sub)}
+body.has-getapp{padding-bottom:calc(150px + env(safe-area-inset-bottom))}.has-getapp #toast{bottom:170px}
+#welcome ol,dialog ol{text-align:left;padding-left:22px}
