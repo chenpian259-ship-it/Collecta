@@ -83,3 +83,5 @@ dialog.full{padding-bottom:0}
 .recent{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:none;border-radius:0;border-bottom:1px solid var(--line);padding:10px 0}.recent .sub{display:block}.chev{color:var(--sub);font-size:24px}
 nav button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 0 8px;font-size:11px}nav svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 nav button[data-tab=add] svg{width:30px;height:30px;color:var(--accent)}
+.qr{display:block;width:200px;max-width:70%;margin:4px auto;border-radius:8px}a.btn{text-decoration:none}a.btn.line-btn{color:#fff}
+.heroshare{background:none;color:#fff;padding:8px 6px}.heroshare svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

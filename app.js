@@ -77,7 +77,7 @@ const VIEWS={
 home(){
   const species=new Set(all.filter(x=>x.status!=='unknown').map(x=>x.name)).size;
   const recent=[...all].sort((a,b)=>b.id.localeCompare(a.id)).slice(0,3);
-  return `<div class="hero"><div class="row"><div class="grow"><b class="brand">Collecta</b><small>YOUR DIGITAL COLLECTION</small></div>${Social.bell()}</div>
+  return `<div class="hero"><div class="row"><div class="grow"><b class="brand">Collecta</b><small>YOUR DIGITAL COLLECTION</small></div><button class="heroshare" id="shareapp" aria-label="アプリをシェア"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M6 12H5v8h14v-8h-1"/></svg></button>${Social.bell()}</div>
    <p>標本の世界を広げよう。</p><img class="case" src="hero.svg" alt="昆虫の標本箱のイラスト"></div>
   <h3>マイコレクション</h3><div class="two"><div class="card"><b>${all.length}</b>登録標本</div><div class="card"><b>${species}</b>登録種数</div></div>
   <h3>最近登録した標本</h3>${recent.map(recentRow).join('')||'<div class="card sub">まだ標本がありません。下の「登録」から追加してください。</div>'}
@@ -90,7 +90,17 @@ social(){
   return `<div class="row"><div class="seg grow">${[['post','投稿'],['ask','同定相談'],['zukan','図鑑'],['lab','研究']].map(([k,n])=>`<button data-sub="${k}" class="${sub===k?'on':''}">${n}</button>`).join('')}</div>${Social.bell()}</div>
   ${sub==='zukan'?Social.zukan():sub==='lab'?Research.view():Social.view()}`;
 },
-me(){return `${Social.mypage()}<h3>統計・データ</h3>${parts.manage()}`}};
+me(){return `${Social.mypage()}<h3 id="share">アプリをシェア</h3>${shareCard()}<h3>統計・データ</h3>${parts.manage()}`}};
+
+/* ---- アプリを友達に教える ---- */
+const APP_URL='https://chenpian259-ship-it.github.io/Collecta/',APP_TEXT='昆虫の標本を記録して、みんなで共有できるアプリ「Collecta」';
+const shareCard=()=>`<div class="card center"><img class="qr" src="qr.png" alt="CollectaのQRコード"><p class="sub">目の前の友達には、このQRコードをカメラで読んでもらいます。</p>
+  <button class="wide pri" id="shareapp">アプリをシェア</button><a class="btn wide line-btn" target="_blank" rel="noopener" href="https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(APP_URL)}">LINEで送る</a><button class="wide" id="copyapp">リンクをコピー</button></div>`;
+async function copyApp(){try{await navigator.clipboard.writeText(APP_URL);toast('リンクをコピーしました')}catch{prompt('このリンクをコピーしてください',APP_URL)}}
+async function shareApp(){
+  if(!navigator.share)return copyApp();
+  try{await navigator.share({title:'Collecta',text:APP_TEXT,url:APP_URL})}catch(e){if(e.name!=='AbortError')copyApp()}
+}
 
 const TABS=[['home','ホーム'],['shelf','標本庫'],['add','登録'],['social','交流'],['me','マイページ']];
 function render(){
@@ -197,7 +207,7 @@ async function restore(file){
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2200)}
 
 document.addEventListener('click',e=>{
-  const el=e.target.closest('[data-tab],[data-sub],[data-shelf],[data-show],[data-name],#clear,#backup,#csv');if(!el)return;
+  const el=e.target.closest('[data-tab],[data-sub],[data-shelf],[data-show],[data-name],#clear,#backup,#csv,#shareapp,#copyapp');if(!el)return;
   if(el.dataset.tab){if(el.dataset.tab==='add')return form();tab=el.dataset.tab;render();scrollTo(0,0);Social.open()}
   else if(el.dataset.sub){sub=el.dataset.sub;render();Social.open()}
   else if(el.dataset.shelf){shelf=el.dataset.shelf;render()}
@@ -206,6 +216,8 @@ document.addEventListener('click',e=>{
   else if(el.id==='clear'){Object.assign(F,{month:'',from:'',to:'',pref:'',place:''});render()}
   else if(el.id==='backup')download(`Collectaバックアップ-${day()}.json`,JSON.stringify({specimens:all}),'application/json');
   else if(el.id==='csv')csv();
+  else if(el.id==='shareapp')shareApp();
+  else if(el.id==='copyapp')copyApp();
 });
 /* 検索欄は作り直さず、結果だけ更新する（日本語入力が切れないように） */
 document.addEventListener('input',e=>{
