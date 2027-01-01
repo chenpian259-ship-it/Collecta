@@ -21,7 +21,8 @@ const photoUrl=p=>`${C.SUPABASE_URL}/storage/v1/object/public/collecta/${p}`;
 const rand=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
 const when=s=>new Date(s).toLocaleDateString('ja-JP');
 const where=s=>[s.country!=='日本'?s.country:'',s.region,s.place].filter(Boolean).join(' ');
-const isOn=()=>['social','zukan','home'].includes(tab)||tab==='lab';
+const isOn=()=>['home','social','me'].includes(tab);
+const H={list:null,top:[]};
 const redraw=()=>{if(isOn())render()};
 const tagOf=s=>`<span class="tag ${s.status}">${s.status==='done'?'同定済み':STATUS[s.status]}</span>`;
 const picsOf=s=>[[s.photo,'表'],[s.photo_back,'裏'],[s.photo_detail,'細部']].filter(p=>p[0]);
@@ -50,7 +51,7 @@ async function onSession(s){
 }
 /* 名前とルールへの同意。ログイン先の本名は自動で入れない */
 function join(then){
-  if(!me){toast('先にログインしてください');V.mode='me';tab='social';if(dlg.open)dlg.close();render();return}
+  if(!me){toast('先にログインしてください');tab='me';if(dlg.open)dlg.close();render();return}
   if(prof)return then();
   dlg.onclick=null;
   dlg.innerHTML=`<form id="joinf"><h2>はじめに</h2><p class="sub">名前は世界中の人に見えます。本名でなくてOKです。</p>
@@ -95,11 +96,6 @@ async function load(more){
   if(!ready)return;
   const seq=++V.seq;V.busy=true;if(!more)V.list=[];redraw();
   try{
-    if(V.mode==='me'){
-      const own=me&&prof?await profileData(me.id):null;
-      if(seq!==V.seq)return;
-      V.own=own;V.busy=false;redraw();return;
-    }
     const from=more?V.list.length:0;
     let q=db.from('col_specimens').select('*').order('created_at',{ascending:false}).range(from,from+19);
     if(V.mode==='ask')q=q.in('status',['unknown','candidate']);
@@ -217,19 +213,15 @@ const bell=()=>me&&ready?`<button class="bell ${unread?'dot':''}" data-s="activi
 function profileView(d,mine,buttons){
   return `<div class="phead">${av(d.p.id,'huge')}<div class="nums three"><div><b>${d.posts}</b>投稿</div><div><b>${d.followers}</b>フォロワー</div><div><b>${d.following}</b>フォロー中</div></div></div>
    <div class="pbio"><b>${esc(d.p.name)}</b><p>${esc(d.p.bio)}</p></div><div class="pbtns">${buttons}</div>
-   ${d.list.length?tiles(d.list):`<div class="empty">${mine?'まだ投稿がありません。「さがす」で標本を開いて公開しましょう。':'まだ投稿がありません。'}</div>`}`;
+   ${d.list.length?tiles(d.list):`<div class="empty">${mine?'まだ投稿がありません。「標本庫」で標本を開いて公開しましょう。':'まだ投稿がありません。'}</div>`}`;
 }
 function view(){
   const wait=notReady();if(wait)return wait;
-  const h=`<div class="row"><div class="seg grow">${[['new','新着'],['ask','同定相談'],['follow','フォロー'],['saved','保存'],['me','自分']].map(([k,n])=>`<button data-s="mode" data-m="${k}" class="${V.mode===k?'on':''}">${n}</button>`).join('')}</div>${bell()}</div>`;
+  if(sub==='ask')return '<p class="sub">種類が分からない標本の相談です。根拠をつけて回答してみましょう。相談するには、標本の状態を「未同定」か「候補あり」にして公開します。</p>'+listHtml('今は相談がありません。');
+  const h=`<div class="chips pad">${[['new','新着'],['follow','フォロー中'],['saved','保存した投稿']].map(([k,n])=>`<button data-s="mode" data-m="${k}" class="${V.mode===k?'pri':''}">${n}</button>`).join('')}</div>`;
   if(V.mode==='new')return h+listHtml('まだ投稿がありません。「標本庫」で自分の標本を開くと、公開できます。');
-  if(V.mode==='ask')return h+'<p class="sub">種類が分からない標本の相談です。根拠をつけて回答してみましょう。相談するには、標本の状態を「未同定」か「候補あり」にして公開します。</p>'+listHtml('今は相談がありません。');
   if(!me)return h+loginBox();
-  if(V.mode==='follow')return h+listHtml('フォローしている人の投稿がここに並びます。');
-  if(V.mode==='saved')return h+listHtml('「保存」した投稿がここに並びます。');
-  if(!prof)return h+'<div class="card center"><p>名前を決めると参加できます。</p><button class="wide pri" data-s="join">参加する</button><button class="wide" data-s="logout">ログアウト</button></div>';
-  if(!V.own)return h+'<p class="sub center">読みこみ中…</p>';
-  return h+profileView(V.own,true,`<button data-s="edit-profile">プロフィールを編集</button><button data-s="menu">設定</button>`);
+  return h+listHtml(V.mode==='follow'?'フォローしている人の投稿がここに並びます。':'「保存」した投稿がここに並びます。');
 }
 
 /* ---- 1件の表示（画面いっぱい） ---- */
@@ -280,7 +272,7 @@ async function openUser(id){
 const myPost=async localId=>check(await db.from('col_specimens').select('*').eq('owner',me.id).eq('local_id',localId).maybeSingle());
 async function publishBox(x){
   const box=$('#pub');if(!box||!ready)return;
-  if(!me){box.innerHTML='<p class="sub">「みんな」→「自分」でログインすると、この標本を公開できます。</p>';return}
+  if(!me){box.innerHTML='<p class="sub">「マイページ」でログインすると、この標本を公開できます。</p>';return}
   try{
     const post=await myPost(x.id);
     if($('#pub')!==box)return;
@@ -322,7 +314,7 @@ function publishForm(x,post){
         collector:el.col?.checked?x.collector.slice(0,40):'',note:el.memo?.checked?x.note.slice(0,1000):'',caption:el.caption.value.trim(),question:el.question?.value.trim()||'',
         status:x.status||'done',identifier:(x.identifier||'').slice(0,40),measures:el.meas?.checked?x.measures:{},...paths},{onConflict:'owner,local_id'}));
       const old=post?picsOf(post).map(p=>p[0]):[];if(old.length)await db.storage.from('collecta').remove(old);
-      dlg.close();toast(post?'更新しました':'公開しました');if(tab==='social')load();
+      dlg.close();toast(post?'更新しました':'公開しました');open();
     }catch(err){if(sent.length)await db.storage.from('collecta').remove(sent);btn.disabled=false;btn.textContent=post?'更新する':'公開する';fail(err)}};
 }
 /* 通信量を減らすため、公開用は小さくする（作り直すので撮影場所などの情報も残らない） */
@@ -353,13 +345,13 @@ const square=file=>new Promise((ok,ng)=>{const img=new Image(),src=URL.createObj
 const ACT={
   login:el=>signIn(el.dataset.p),
   close:()=>dlg.close(),
-  join:()=>join(()=>load()),
-  mode:el=>{V.mode=el.dataset.m;scrollTo(0,0);checkUnread().then(redraw);load()},
+  join:()=>join(()=>{render();open()}),
+  mode:el=>{V.mode=el.dataset.m;checkUnread().then(redraw);load()},
   save:el=>{const id=el.dataset.id;join(async()=>{try{const on=saved.has(id);
     check(on?await db.from('col_saves').delete().eq('specimen_id',id).eq('user_id',me.id):await db.from('col_saves').insert({specimen_id:id,user_id:me.id}));
     on?saved.delete(id):saved.add(id);redraw();if(el.isConnected){el.classList.toggle('kept',!on);el.innerHTML=SAVE+(on?'保存':'保存済み')}}catch(e){fail(e)}})},
   species:el=>openSpecies(el.dataset.id),
-  accept:async el=>{if(!confirm('この同定を採用しますか？標本の種名が書きかわります。'))return;check(await db.rpc('col_accept',{answer:+el.dataset.id}));toast('採用しました');await openSpecimen(el.dataset.sid);if(tab==='social')load()},
+  accept:async el=>{if(!confirm('この同定を採用しますか？標本の種名が書きかわります。'))return;check(await db.rpc('col_accept',{answer:+el.dataset.id}));toast('採用しました');await openSpecimen(el.dataset.sid);open()},
   'del-id':async el=>{if(!confirm('回答を削除しますか？'))return;check(await db.from('col_ids').delete().eq('id',+el.dataset.id));await openSpecimen(el.dataset.sid)},
   project:el=>openProject(el.dataset.id),
   'p-new':()=>{sheet(`<form id="nf"><h2>プロジェクトを作る</h2><label>テーマ<input name="title" maxlength="60" required placeholder="例：関東地方のゴミムシダマシ科の形態比較"></label><label>説明<textarea name="about" rows="3" maxlength="300"></textarea></label><div class="row"><span class="grow"></span><button type="button" data-s="close">やめる</button><button class="pri">作る</button></div></form>`);
@@ -400,7 +392,7 @@ const ACT={
   report:el=>join(async()=>{const reason=prompt('通報する理由を書いてください');if(!reason?.trim())return;
     try{check(await db.from('col_reports').insert({specimen_id:el.dataset.id,comment_id:el.dataset.c?+el.dataset.c:null,reason:reason.trim().slice(0,300)}));toast('通報しました')}catch(e){fail(e)}}),
   'del-com':async el=>{if(!confirm('コメントを削除しますか？'))return;check(await db.from('col_comments').delete().eq('id',+el.dataset.id));bump(el.dataset.sid,'comment_count',-1);redraw();await openSpecimen(el.dataset.sid)},
-  remove:async el=>{if(!confirm('この公開を取り下げますか？'))return;const s=await getSpecimen(el.dataset.id);await unpublish(s);dlg.close();toast('取り下げました');V.mode==='me'?load():redraw()},
+  remove:async el=>{if(!confirm('この公開を取り下げますか？'))return;const s=await getSpecimen(el.dataset.id);await unpublish(s);dlg.close();toast('取り下げました');redraw();open()},
   'edit-profile':()=>{let avatar=prof.avatar||'';
     sheet(`<form id="ef"><h2>プロフィール</h2><div class="center" id="avp"></div><label class="btn wide">アイコンの写真を選ぶ<input type="file" id="avf" accept="image/*" hidden></label><label>名前<input name="name" maxlength="20" required value="${esc(prof.name)}"></label><label>ひとこと（好きな虫など）<textarea name="bio" rows="3" maxlength="200">${esc(prof.bio)}</textarea></label>
       <div class="row"><span class="grow"></span><button type="button" data-s="close">やめる</button><button class="pri">保存</button></div></form>`);
@@ -417,18 +409,48 @@ const ACT={
   reports:async()=>{const r=check(await db.from('col_reports').select('*').order('created_at',{ascending:false}).limit(100));
     sheet(`<h2>通報</h2>${r.map(x=>`<div class="card"><p>${esc(x.reason)}</p><span class="sub">${when(x.created_at)}${x.comment_id?'・コメント':''}</span><div class="row"><button data-s="open" data-id="${x.specimen_id}">内容を見る</button><button data-s="done" data-id="${x.id}">対応済み</button></div></div>`).join('')||'<p class="sub">ありません</p>'}<button class="wide" data-s="close">閉じる</button>`)},
   done:async el=>{check(await db.from('col_reports').delete().eq('id',+el.dataset.id));await ACT.reports()},
-  logout:async()=>{dlg.close();await db.auth.signOut({scope:'local'});await onSession(null);V.mode='new';load()},
+  logout:async()=>{dlg.close();await db.auth.signOut({scope:'local'});await onSession(null);V.own=null;V.mode='new';redraw();open()},
   leave:async()=>{if(!confirm('公開した標本・写真・コメント・フォローを全部消します。元に戻せません。端末の標本は残ります。'))return;dlg.close();
     const paths=check(await db.from('col_specimens').select('photo,photo_back,photo_detail').eq('owner',me.id)).flatMap(s=>picsOf(s).map(p=>p[0]));
     if(paths.length)check(await db.storage.from('collecta').remove(paths));
-    check(await db.from('col_profiles').delete().eq('id',me.id));prof=null;names.delete(me.id);liked.clear();toast('消しました');V.mode='new';load()},
+    check(await db.from('col_profiles').delete().eq('id',me.id));prof=null;names.delete(me.id);liked.clear();toast('消しました');V.own=null;V.mode='new';redraw();open()},
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-s]');if(!el||!db)return;e.preventDefault();Promise.resolve(ACT[el.dataset.s]?.(el)).catch(fail)});
 document.addEventListener('submit',e=>{if(e.target.id!=='sf')return;e.preventDefault();
   const el=e.target.elements;for(const k of['q','region','family','year','user'])Z[k]=el[k].value.trim();document.activeElement?.blur();search()});
-/* タブを開いたときに読みこむ */
-document.addEventListener('click',e=>{const k=e.target.closest('[data-tab]')?.dataset.tab;if(!k||!ready)return;
-  if(k==='zukan'&&!Z.busy)search();if(k==='social')load();if(k==='lab')loadProjects()});
+/* いま開いている画面の内容を読みこむ */
+function open(){
+  if(!ready)return;
+  if(tab==='home')loadHome();
+  else if(tab==='me')loadMe();
+  else if(tab!=='social')return;
+  else if(sub==='zukan')search();
+  else if(sub==='lab')loadProjects();
+  else{if(sub==='ask')V.mode='ask';else if(V.mode==='ask')V.mode='new';load()}
+}
+async function loadHome(){
+  try{
+    const get=async col=>check(await db.from('col_specimens').select('*').order(col,{ascending:false}).limit(col==='like_count'?6:3));
+    const[list,top]=await Promise.all([get('created_at'),get('like_count')]);
+    const rows=[...list,...top];await loadNames(rows.map(r=>r.owner));await loadLiked(rows.map(r=>r.id));
+    H.list=list;H.top=top;V.list=list;redraw();
+  }catch(e){console.error(e)}
+}
+async function loadMe(){
+  if(!me||!prof)return;
+  try{V.own=await profileData(me.id);redraw()}catch(e){fail(e)}
+}
+function home(){
+  if(!ready||!H.list?.length)return '';
+  return `<h3>新着の投稿</h3>${H.list.map(postCard).join('')}<h3>おすすめの標本</h3>${tiles(H.top)}`;
+}
+function mypage(){
+  const wait=notReady();if(wait)return wait;
+  if(!me)return loginBox();
+  if(!prof)return '<div class="card center"><p>名前を決めると参加できます。</p><button class="wide pri" data-s="join">参加する</button><button class="wide" data-s="logout">ログアウト</button></div>';
+  if(!V.own)return '<p class="sub center">読みこみ中…</p>';
+  return profileView(V.own,true,`<button data-s="edit-profile">プロフィールを編集</button><button data-s="menu">設定</button>`);
+}
 
 /* ---- はじまり ---- */
 async function start(){
@@ -436,7 +458,7 @@ async function start(){
   if(/\bLine\//.test(navigator.userAgent)&&!/openExternalBrowser=1/.test(location.search)){location.replace(location.pathname+'?openExternalBrowser=1');return}
   fetch(`${C.SUPABASE_URL}/auth/v1/settings`,{headers:{apikey:C.SUPABASE_ANON_KEY}}).then(r=>r.json()).then(s=>{if(s.external?.google){googleOn=true;redraw()}}).catch(()=>{});
   if(shared)tab='social';
-  if(/access_token=|error_description=/.test(hashAtStart)){tab='social';if(/error_description=/.test(hashAtStart))setTimeout(()=>toast('ログインできませんでした'),500)}
+  if(/access_token=|error_description=/.test(hashAtStart)){tab='me';if(/error_description=/.test(hashAtStart))setTimeout(()=>toast('ログインできませんでした'),500)}
   const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
   s.onerror=()=>{failed='接続できません。通信できる場所で開き直してください。';redraw()};
   s.onload=async()=>{try{
@@ -448,13 +470,12 @@ async function start(){
     if([test,test3].some(t=>t.error&&/42P01|42703|PGRST205/.test(t.error.code))){ready=false;redraw();return}
     check(test);
     
-    await onSession(data.session);ready=true;redraw();
-    if(tab==='social')load();if(tab==='zukan')search();loadProjects();
+    await onSession(data.session);ready=true;redraw();open();
     if(shared&&/^[\w-]{1,40}$/.test(shared)){history.replaceState(null,'',location.pathname);openSpecimen(shared).catch(fail)}
-    db.auth.onAuthStateChange((ev,sess)=>{if(ev==='SIGNED_IN'||ev==='SIGNED_OUT')setTimeout(async()=>{const before=me?.id;await onSession(sess);if(before!==me?.id){if(tab==='social')load();else redraw();loadProjects()}},0)});
+    db.auth.onAuthStateChange((ev,sess)=>{if(ev==='SIGNED_IN'||ev==='SIGNED_OUT')setTimeout(async()=>{const before=me?.id;await onSession(sess);if(before!==me?.id){redraw();open()}},0)});
   }catch(e){console.error(e);failed='接続できません。時間をおいて開き直してください。';redraw()}};
   document.head.appendChild(s);
 }
 start();
-return{view,zukan,bell,projects:projectsView,loadProjects,redrawProject:drawProject,publishBox,onDelete};
+return{view,zukan,bell,open,home,mypage,projects:projectsView,loadProjects,redrawProject:drawProject,publishBox,onDelete};
 })();

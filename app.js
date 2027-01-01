@@ -14,7 +14,7 @@ const reload=async()=>{all=await req(store('readonly').getAll());all.sort((a,b)=
 const put=async x=>{await req(store('readwrite').put(x));await reload()};
 const remove=async id=>{await req(store('readwrite').delete(id));await reload()};
 
-let tab='home',shelf='list';
+let tab='home',shelf='list',sub='post';
 const F={q:'',month:'',from:'',to:'',pref:'',place:''};
 const open_={};
 
@@ -37,11 +37,10 @@ function results(){
   const list=filtered(),names=[...new Set(list.map(x=>x.name))];
   return `<p class="sub">${list.length}件・${names.length}種</p>
    ${F.q&&names.length>1?`<div class="chips">${names.map(n=>`<button data-name="${esc(n)}">${esc(n)}（${list.filter(x=>x.name===n).length}）</button>`).join('')}</div>`:''}
-   ${list.map(card).join('')||`<div class="card sub">${all.length?'条件に合う標本がありません':'まだ標本がありません。下の「追加」から登録してください。'}</div>`}`;
+   ${list.map(card).join('')||`<div class="card sub">${all.length?'条件に合う標本がありません':'まだ標本がありません。下の「登録」から追加してください。'}</div>`}`;
 }
 const opts=(list,sel,blank)=>`<option value="">${blank}</option>`+list.map(([v,n])=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(n)}</option>`).join('');
 
-const addBtn='<button class="wide pri" data-tab="add">＋ 標本を登録</button>';
 const parts={
 list(){
   const used=F.month||F.from||F.to||F.pref||F.place;
@@ -70,26 +69,33 @@ manage(){
    <button class="wide" id="csv">表（CSV）で書き出す</button></div>`;
 }
 };
+const ICONS={home:'M4 11l8-7 8 7v9h-5v-6H9v6H4z',shelf:'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3',
+  add:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 7v10M7 12h10',social:'M9 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 5a3 3 0 0 1 0 6M17.5 14a6 6 0 0 1 4 6',me:'M12 3a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM4 21a8 8 0 0 1 16 0'};
+const recentRow=x=>`<button class="recent" data-show="${x.id}">${x.photo?`<img class="thumb" src="${esc(x.photo)}" alt="">`:'<span class="thumb none">写真なし</span>'}
+  <span class="grow"><b>${esc(x.name)}</b>${badge(x.status)}<span class="sub">${esc([(x.date||'').replaceAll('-','/'),x.order].filter(Boolean).join(' · '))}</span></span><span class="chev">›</span></button>`;
 const VIEWS={
 home(){
   const species=new Set(all.filter(x=>x.status!=='unknown').map(x=>x.name)).size;
-  const recent=[...all].sort((a,b)=>b.id.localeCompare(a.id)).slice(0,5),shots=recent.filter(x=>x.photo).slice(0,3);
+  const recent=[...all].sort((a,b)=>b.id.localeCompare(a.id)).slice(0,3);
   return `<div class="hero"><div class="row"><div class="grow"><b class="brand">Collecta</b><small>YOUR DIGITAL COLLECTION</small></div>${Social.bell()}</div>
-   <p>標本の世界を広げよう。</p>${shots.length?`<div class="shots">${shots.map(x=>`<button data-show="${x.id}"><img src="${esc(x.photo)}" alt="${esc(x.name)}"></button>`).join('')}</div>`:''}</div>
+   <p>標本の世界を広げよう。</p><img class="case" src="hero.svg" alt="昆虫の標本箱のイラスト"></div>
   <h3>マイコレクション</h3><div class="two"><div class="card"><b>${all.length}</b>登録標本</div><div class="card"><b>${species}</b>登録種数</div></div>
-  ${addBtn}<h3>最近登録した標本</h3>${recent.map(card).join('')||'<div class="card sub">まだ標本がありません。</div>'}`;
+  <h3>最近登録した標本</h3>${recent.map(recentRow).join('')||'<div class="card sub">まだ標本がありません。下の「登録」から追加してください。</div>'}
+  ${Social.home()}`;
 },
 shelf(){
-  return `<div class="seg">${[['list','一覧'],['tree','分類'],['manage','まとめ・保存']].map(([k,n])=>`<button data-shelf="${k}" class="${shelf===k?'on':''}">${n}</button>`).join('')}</div>${shelf==='manage'?'':addBtn}${parts[shelf]()}`;
+  return `<div class="seg">${[['list','一覧・検索'],['tree','分類']].map(([k,n])=>`<button data-shelf="${k}" class="${shelf===k?'on':''}">${n}</button>`).join('')}</div>${parts[shelf]()}`;
 },
-zukan(){return Social.zukan()},
-social(){return Social.view()},
-lab(){return Research.view()}};
+social(){
+  return `<div class="row"><div class="seg grow">${[['post','投稿'],['ask','同定相談'],['zukan','図鑑'],['lab','研究']].map(([k,n])=>`<button data-sub="${k}" class="${sub===k?'on':''}">${n}</button>`).join('')}</div>${Social.bell()}</div>
+  ${sub==='zukan'?Social.zukan():sub==='lab'?Research.view():Social.view()}`;
+},
+me(){return `${Social.mypage()}<h3>統計・データ</h3>${parts.manage()}`}};
 
-const TABS=[['home','ホーム'],['shelf','標本庫'],['zukan','図鑑'],['social','みんな'],['lab','研究']];
+const TABS=[['home','ホーム'],['shelf','標本庫'],['add','登録'],['social','交流'],['me','マイページ']];
 function render(){
-  $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
-  $('#title').textContent={home:'ホーム',shelf:'マイ標本庫',zukan:'図鑑・検索',social:'みんな',lab:'研究'}[tab];
+  $('#tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>${n}</button>`).join('');
+  $('#title').textContent={home:'ホーム',shelf:'マイ標本庫',social:'交流',me:'マイページ'}[tab];
   document.body.classList.toggle('home',tab==='home');
   $('#view').innerHTML=VIEWS[tab]();
 }
@@ -191,8 +197,9 @@ async function restore(file){
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2200)}
 
 document.addEventListener('click',e=>{
-  const el=e.target.closest('[data-tab],[data-shelf],[data-show],[data-name],#clear,#backup,#csv');if(!el)return;
-  if(el.dataset.tab){if(el.dataset.tab==='add')return form();tab=el.dataset.tab;render();scrollTo(0,0)}
+  const el=e.target.closest('[data-tab],[data-sub],[data-shelf],[data-show],[data-name],#clear,#backup,#csv');if(!el)return;
+  if(el.dataset.tab){if(el.dataset.tab==='add')return form();tab=el.dataset.tab;render();scrollTo(0,0);Social.open()}
+  else if(el.dataset.sub){sub=el.dataset.sub;render();Social.open()}
   else if(el.dataset.shelf){shelf=el.dataset.shelf;render()}
   else if(el.dataset.show)show(el.dataset.show);
   else if(el.dataset.name){F.q=el.dataset.name;render()}
