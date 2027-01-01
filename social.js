@@ -39,11 +39,18 @@ async function signIn(provider){
 const loginBox=()=>`<div class="card center"><b>ログインすると参加できます</b><p class="sub">見るだけならログインは不要です。公開・いいね・コメント・フォローにはログインしてください。</p>
   <button class="wide line-btn" data-s="login" data-p="custom:line">LINEでログイン</button>
   ${googleOn?'<button class="wide" data-s="login" data-p="google">Googleでログイン</button>':''}</div>`;
+/* 最終利用日を記録（collecta4.sql を実行する前は何もしない） */
+const ping=()=>db.rpc('col_ping').then(()=>{});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me&&db)ping()});
+let stats=null;
+const statsCard=()=>!admin?'':`<h3>利用者（管理者だけに表示）</h3><div class="card">${stats?`<div class="nums three"><div><b>${stats.total}</b>ログインした人</div><div><b>${stats.today}</b>今日使った</div><div><b>${stats.week}</b>7日以内</div></div>
+   <p class="sub">30日以内に使った人：${stats.month}人　／　この7日の新規：${stats.new7}人<br>公開されている標本：${stats.posts}件<br>ログインした人だけを数えています。</p>`:'<p class="sub">collecta4.sql を実行すると表示されます。</p>'}</div>`;
 async function onSession(s){
   const next=s?.user||null;
   if(next?.id===me?.id&&ready!==null)return;
   me=next;prof=null;admin=false;unread=false;liked.clear();saved.clear();projects=null;project=null;
   if(me&&ready!==false){
+    ping();
     prof=(await db.from('col_profiles').select('*').eq('id',me.id).maybeSingle()).data;
     admin=!!(await db.rpc('is_admin')).data;if(prof)keep(prof);
     await checkUnread();
@@ -438,7 +445,7 @@ async function loadHome(){
 }
 async function loadMe(){
   if(!me||!prof)return;
-  try{V.own=await profileData(me.id);redraw()}catch(e){fail(e)}
+  try{if(admin)stats=(await db.rpc('col_admin_stats')).data||null;V.own=await profileData(me.id);redraw()}catch(e){fail(e)}
 }
 function home(){
   if(!ready||!H.list?.length)return '';
@@ -449,7 +456,7 @@ function mypage(){
   if(!me)return loginBox();
   if(!prof)return '<div class="card center"><p>名前を決めると参加できます。</p><button class="wide pri" data-s="join">参加する</button><button class="wide" data-s="logout">ログアウト</button></div>';
   if(!V.own)return '<p class="sub center">読みこみ中…</p>';
-  return profileView(V.own,true,`<button data-s="edit-profile">プロフィールを編集</button><button data-s="menu">設定</button>`);
+  return profileView(V.own,true,`<button data-s="edit-profile">プロフィールを編集</button><button data-s="menu">設定</button>`)+statsCard();
 }
 
 /* ---- 初めて開いた人への案内：1. ホーム画面に追加 → 2. LINEでログイン ---- */
